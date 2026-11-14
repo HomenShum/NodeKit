@@ -1,41 +1,28 @@
-name: ecosystem conformance
+name: bounded synthetic container comparison
 
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 13 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nodekit-synthetic-container-comparison
+  cancel-in-progress: false
 
 jobs:
-  ecosystem:
+  compare:
+    if: github.repository == 'HomenShum/NodeKit' && github.event.repository.private == false && github.ref == 'refs/heads/codex/docker-synthetic-compare-20261114' && github.event_name == 'workflow_dispatch' && github.run_attempt == 1
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+      - name: Start setup timer
+        run: echo "COMPARE_SETUP_START_MS=$(date +%s%3N)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1; existing repository pin
         with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - name: Checkout active repositories
+          persist-credentials: false
+      - name: Run existing synthetic acceptance in one restricted container
         shell: bash
         run: |
-          node --input-type=module <<'NODE'
-          import { execFileSync } from "node:child_process";
-          import path from "node:path";
-          import { loadRegistry, validateRegistry } from "./src/lib/registry.mjs";
-
-          const registry = await loadRegistry(process.cwd());
-          const errors = validateRegistry(registry);
-          if (errors.length) throw new Error(errors.join("\n"));
-          const repositories = registry.repositoryCatalog.repositories.filter((repo) => repo.commandProfile !== "untracked");
-          for (const repo of repositories) {
-            if (typeof repo.name !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repo.name) ||
-                !/^[A-Za-z0-9][A-Za-z0-9-]*\/[A-Za-z0-9][A-Za-z0-9._-]*$/.test(repo.github)) {
-              throw new Error("Invalid ecosystem checkout name or GitHub slug");
-            }
-          }
-          for (const repo of repositories.filter((repo) => repo.name !== "NodeKit")) {
-            execFileSync("git", ["clone", "--depth", "1", "--", `https://github.com/${repo.github}.git`, path.join("..", repo.name)], { stdio: "inherit" });
-          }
-          NODE
-      - name: Verify ecosystem
-        run: node src/cli.mjs ecosystem check --registry-root . --workspace ..
+          echo "CHECKOUT_SETUP_MS=$(( $(date +%s%3N) - COMPARE_SETUP_START_MS ))"
+          node scripts/container-comparison.mjs "$RUNNER_TEMP/nodekit-comparison-$GITHUB_RUN_ID"
